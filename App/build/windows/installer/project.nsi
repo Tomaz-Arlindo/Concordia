@@ -108,9 +108,16 @@ SectionEnd
 Section "uninstall"
     !insertmacro wails.setShellContext
 
+    # Fecha o app se estiver aberto (senão o Windows não apaga o executável em uso)
+    nsExec::Exec 'taskkill /F /IM "${PRODUCT_EXECUTABLE}"'
+    Sleep 1000
+
     RMDir /r "$AppData\${PRODUCT_EXECUTABLE}" # Remove the WebView2 DataPath
 
     RMDir /r $INSTDIR
+
+    # Remove a pasta da empresa se ficou vazia (RMDir sem /r só apaga pasta vazia)
+    RMDir "$PROGRAMFILES64\${INFO_COMPANYNAME}"
 
     Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"
     Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"
@@ -119,4 +126,10 @@ Section "uninstall"
     !insertmacro wails.unassociateCustomProtocols
 
     !insertmacro wails.deleteUninstaller
+
+    # Dados do usuário (config.json e concordia.log). Pergunta antes de apagar.
+    SetShellVarContext current
+    MessageBox MB_YESNO|MB_ICONQUESTION "Deseja remover também a configuração de conexão e os logs do Concordia?" /SD IDNO IDNO manter_dados
+        RMDir /r "$AppData\Concordia"
+    manter_dados:
 SectionEnd
