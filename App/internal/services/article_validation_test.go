@@ -80,40 +80,28 @@ func TestImportPDFRejectsMissingFieldsAndInvalidFiles(t *testing.T) {
 	}
 }
 
-func TestInspectPDFReturnsChecksumAndSize(t *testing.T) {
+func TestReadPDFReturnsContentAndChecksum(t *testing.T) {
 	content := []byte("%PDF-1.4 TESTE conteúdo")
 	path := filepath.Join(t.TempDir(), "TESTE_valido.pdf")
 	if err := os.WriteFile(path, content, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	checksum, size, err := inspectPDF(path)
+	data, checksum, err := readPDF(path)
 	if err != nil {
-		t.Fatalf("inspectPDF falhou para cabeçalho válido: %v", err)
+		t.Fatalf("readPDF falhou para cabeçalho válido: %v", err)
 	}
 	expected := sha256.Sum256(content)
-	if checksum != hex.EncodeToString(expected[:]) || size != int64(len(content)) {
-		t.Fatalf("resultado inesperado: checksum=%q size=%d", checksum, size)
-	}
-}
-
-func TestCopyFileCopiesPDFContents(t *testing.T) {
-	content := []byte("%PDF-1.4 TESTE cópia")
-	source := filepath.Join(t.TempDir(), "TESTE_origem.pdf")
-	destination := filepath.Join(t.TempDir(), "TESTE_destino.pdf")
-	if err := os.WriteFile(source, content, 0o600); err != nil {
-		t.Fatal(err)
+	if checksum != hex.EncodeToString(expected[:]) || string(data) != string(content) {
+		t.Fatalf("resultado inesperado: checksum=%q conteúdo=%q", checksum, data)
 	}
 
-	if err := copyFile(source, destination); err != nil {
-		t.Fatalf("copyFile falhou: %v", err)
-	}
-	got, err := os.ReadFile(destination)
-	if err != nil {
+	invalid := filepath.Join(t.TempDir(), "TESTE_invalido.pdf")
+	if err := os.WriteFile(invalid, []byte("TESTE não é PDF"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if string(got) != string(content) {
-		t.Fatalf("conteúdo copiado divergente: %q", got)
+	if _, _, err := readPDF(invalid); err == nil {
+		t.Fatal("readPDF deveria recusar arquivo sem cabeçalho %PDF-")
 	}
 }
 

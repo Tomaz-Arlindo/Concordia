@@ -1778,3 +1778,45 @@ textarea:focus {
 .chart-action {
   margin-top: 12px;
 }
+
+/* Confirmação, aviso e menu de conexão com o banco */
+.danger.solid {
+  border: 0;
+  background: #c23a4b;
+  color: white;
+  cursor: pointer;
+}
+
+.admin-setup-actions .danger.solid {
+  border: 0;
+  background: #c23a4b;
+  color: white;
+}
+
+.admin-setup-actions .primary,
+.admin-setup-actions .secondary {
+  cursor: pointer;
+}
+
+.notice-detail {
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff5f6;
+  color: #b73546;
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.db-form-row {
+  display: grid;
+  grid-template-columns: 1fr 110px;
+  gap: 12px;
+}
+
+.db-form-ok {
+  color: #1d7a4a;
+  font-size: 13px;
+  font-weight: 700;
+}

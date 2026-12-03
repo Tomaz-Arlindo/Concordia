@@ -3,8 +3,6 @@ package services
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"runtime"
 	"sync"
 	"time"
@@ -19,6 +17,7 @@ type IndexingService struct {
 
 type indexingRepository interface {
 	ListTargets(context.Context, bool) ([]models.IndexTarget, error)
+	LoadPDF(context.Context, uint64) ([]byte, error)
 	MarkStatus(context.Context, uint64, string) error
 	PersistDocument(context.Context, models.IndexedDocument) error
 	RecalculateDocumentFrequency(context.Context) error
@@ -79,7 +78,7 @@ func (s *IndexingService) Run(ctx context.Context, workers int, reindexAll bool)
 	jobs := make(chan models.IndexTarget)
 	results := make(chan workerResult, len(targets))
 
-	// Os workers fazem a parte paralela e custosa: leitura do PDF,
+	// Os workers fazem a parte paralela e custosa: leitura do PDF no banco,
 	// extração de texto, normalização, tokenização e montagem do índice local.
 	//
 	// A persistência MySQL é feita por um único consumidor abaixo. Isso evita
@@ -150,20 +149,20 @@ func (s *IndexingService) prepareArticle(ctx context.Context, target models.Inde
 }
 
 // prepareArticleContent executa somente a parte paralelizável da indexação:
-// leitura do arquivo, extração do texto, normalização, tokenização e montagem
+// leitura do PDF no banco, extração do texto, normalização, tokenização e montagem
 // do índice local. Não escreve no MySQL, por isso também é usada pelo
 // benchmark para medir o ganho das goroutines sem misturar o gargalo de I/O
 // do banco de dados.
 func (s *IndexingService) prepareArticleContent(ctx context.Context, target models.IndexTarget) workerResult {
 	result := workerResult{ArticleID: target.ID, Title: target.Title}
 
-	path := filepath.FromSlash(target.FilePath)
-	if _, err := os.Stat(path); err != nil {
-		result.Err = fmt.Errorf("arquivo não encontrado em %s", target.FilePath)
+	data, err := s.index.LoadPDF(ctx, target.ID)
+	if err != nil {
+		result.Err = fmt.Errorf("PDF não encontrado no banco: %w", err)
 		return result
 	}
 
-	text, err := ExtractPDFText(ctx, path)
+	text, err := ExtractPDFText(ctx, data)
 	if err != nil {
 		result.Err = fmt.Errorf("extração de texto: %w", err)
 		return result

@@ -126,7 +126,7 @@ Campos marcados com `?` são opcionais (aparecem apenas quando preenchidos).
 | `index_status` | string | `PENDING`, `PROCESSING`, `INDEXED` ou `ERROR` |
 | `created_at` | string | Data de importação |
 
-**`ArticleDetail`**: todos os campos de `ArticleSummary`, mais `file_path`, `content_type`, `size`, `user_id`, `source_id`, `abstract_text`, `external_id`, `doi`, `checksum_sha256` e `updated_at`.
+**`ArticleDetail`**: todos os campos de `ArticleSummary`, mais `content_type`, `size`, `user_id`, `source_id`, `abstract_text`, `external_id`, `doi`, `checksum_sha256` e `updated_at`.
 
 **`ArticleDetailResponse`**: `success`, `message` e `article?` (`ArticleDetail`).
 
@@ -167,7 +167,26 @@ const health = await Health()
 
 ### `ReconnectDatabase()`
 
-Tenta conectar ao MySQL quando a conexão não foi estabelecida na abertura. Releitura do `.env`, abertura da conexão e criação dos serviços, sem reiniciar o aplicativo. Se já estiver conectado, apenas devolve o estado atual.
+Tenta conectar ao MySQL com a configuração salva (menu de conexão da tela de login) quando a conexão não foi estabelecida na abertura. Se o banco existir sem tabelas, o schema é aplicado automaticamente. Se já estiver conectado, apenas devolve o estado atual. Em caso de falha, `HealthResponse.message` traz o erro.
+
+### `CheckConnection()`
+
+Chamada pelo frontend a cada 5 segundos durante o uso. Faz um ping no banco (duas tentativas). Se falhar, o backend fecha a conexão, encerra a sessão e devolve o erro; o frontend mostra um aviso e volta para a tela de login.
+
+- **Acesso:** público
+- **Retorno:** `{ connected: boolean, message: string }`
+
+### `GetDatabaseSettings()`
+
+Devolve a configuração de conexão salva (`host`, `port`, `user`, `password`, `name`). Só responde na tela de login; com sessão ativa devolve campos vazios.
+
+### `TestDatabaseSettings(host, port, user, password, name)`
+
+Testa servidor, credenciais e existência do banco/tabelas **sem salvar nada**. Retorna `DatabaseResponse` (`success`, `message`, `migrated`, `needs_admin`). Só disponível na tela de login.
+
+### `SaveDatabaseSettings(host, port, user, password, name)`
+
+Conecta ao MySQL, cria o banco se ele não existir, aplica o schema embutido se faltarem tabelas (migração automática) e só então grava a configuração em `config.json` na pasta de dados do usuário (`%AppData%\Concordia` no Windows). `needs_admin` vem `true` quando não existe usuário `ADMIN`, e o frontend abre a criação do administrador. Só disponível na tela de login.
 
 - **Acesso:** público
 - **Parâmetros:** nenhum
@@ -310,7 +329,7 @@ Abre o seletor de arquivos e guarda, na sessão, o PDF escolhido para a próxima
 
 ### `ImportArticle(title, description, sourceID, authorsCSV, languageCode, publicationDate, doi, externalID)`
 
-Importa o PDF selecionado por `SelectPDF` e cadastra seus metadados. O PDF é copiado para `storage/articles/<hash SHA-256>.pdf` e o artigo nasce com a situação `PENDING`, vinculado ao usuário que importou.
+Importa o PDF selecionado por `SelectPDF` e cadastra seus metadados. O PDF (até 50 MB) é gravado no banco, na tabela `article_files` (`LONGBLOB`), na mesma transação do artigo, e a duplicidade é detectada pelo SHA-256. O artigo nasce com a situação `PENDING`, vinculado ao usuário que importou.
 
 - **Acesso:** Curador
 - **Pré-requisito:** chamar `SelectPDF` antes

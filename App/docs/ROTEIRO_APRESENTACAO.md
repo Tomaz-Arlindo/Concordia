@@ -29,7 +29,7 @@ Mostre Pesquisador e Curador.
 Importe ou mostre um PDF já importado e explique:
 
 ```text
-PDF → SHA-256 → storage/articles → metadados no MySQL
+PDF → SHA-256 → MySQL (article_files, LONGBLOB) + metadados
 ```
 
 ### Indexação

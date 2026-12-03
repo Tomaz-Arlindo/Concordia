@@ -155,35 +155,8 @@ func TestArticleServiceMySQLWorkflowAndMissingArticles(t *testing.T) {
 		t.Fatalf("não foi possível criar usuário TESTE_: %v", err)
 	}
 
-	var articlePath string
 	var indexTerm string
 	t.Cleanup(func() {
-		rows, err := db.QueryContext(ctx, `SELECT file_path FROM articles WHERE title LIKE ?`, prefix+"%")
-		if err == nil {
-			for rows.Next() {
-				var path string
-				if scanErr := rows.Scan(&path); scanErr != nil {
-					t.Errorf("leitura do caminho do artigo TESTE_ falhou: %v", scanErr)
-				} else if path != "" {
-					if removeErr := os.Remove(filepath.FromSlash(path)); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-						t.Errorf("remoção do PDF TESTE_ falhou: %v", removeErr)
-					}
-				}
-			}
-			if rowsErr := rows.Err(); rowsErr != nil {
-				t.Errorf("leitura dos artigos TESTE_ falhou: %v", rowsErr)
-			}
-			if closeErr := rows.Close(); closeErr != nil {
-				t.Errorf("fechamento dos resultados de artigos TESTE_ falhou: %v", closeErr)
-			}
-		} else {
-			t.Errorf("consulta dos artigos TESTE_ para limpeza falhou: %v", err)
-		}
-		if articlePath != "" {
-			if err := os.Remove(filepath.FromSlash(articlePath)); err != nil && !errors.Is(err, os.ErrNotExist) {
-				t.Errorf("remoção do PDF TESTE_ falhou: %v", err)
-			}
-		}
 		cleanupExec := func(query string, args ...any) {
 			if _, err := db.ExecContext(ctx, query, args...); err != nil {
 				t.Errorf("limpeza dos dados TESTE_ falhou: %v", err)
@@ -252,7 +225,9 @@ func TestArticleServiceMySQLWorkflowAndMissingArticles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetArticle falhou: %v", err)
 	}
-	articlePath = article.FilePath
+	if stored, err := service.GetArticleFile(ctx, articleID); err != nil || string(stored) != "%PDF-1.4 TESTE conteúdo de integração" {
+		t.Fatalf("PDF não foi gravado no banco: %q erro=%v", stored, err)
+	}
 	if article.Authors != prefix+" Autor" {
 		t.Fatalf("autores não foram normalizados: %q", article.Authors)
 	}
@@ -322,8 +297,8 @@ func TestArticleServiceMySQLWorkflowAndMissingArticles(t *testing.T) {
 	if err := service.DeleteArticle(ctx, articleID); err != nil {
 		t.Fatalf("DeleteArticle falhou: %v", err)
 	}
-	if _, err := os.Stat(filepath.FromSlash(articlePath)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("PDF não foi removido após a exclusão: %v", err)
+	if _, err := service.GetArticleFile(ctx, articleID); !errors.Is(err, repositories.ErrFileNotFound) {
+		t.Fatalf("PDF não foi removido do banco após a exclusão: %v", err)
 	}
 	if err := service.DeleteArticle(ctx, articleID); !errors.Is(err, repositories.ErrArticleNotFound) {
 		t.Fatalf("exclusão repetida deveria retornar ErrArticleNotFound: %v", err)

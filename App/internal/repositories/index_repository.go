@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -19,11 +20,13 @@ func NewIndexRepository(db *sql.DB) *IndexRepository {
 }
 
 func (r *IndexRepository) ListTargets(ctx context.Context, reindexAll bool) ([]models.IndexTarget, error) {
-	query := `SELECT id, title, COALESCE(file_path, '') FROM articles WHERE COALESCE(file_path, '') <> ''`
+	// Só lista id e título: o PDF é carregado por cada worker (LoadPDF).
+	query := `SELECT a.id, a.title FROM articles a
+		WHERE EXISTS (SELECT 1 FROM article_files f WHERE f.article_id = a.id)`
 	if !reindexAll {
-		query += ` AND UPPER(index_status) IN ('PENDING', 'ERROR')`
+		query += ` AND UPPER(a.index_status) IN ('PENDING', 'ERROR')`
 	}
-	query += ` ORDER BY id`
+	query += ` ORDER BY a.id`
 
 	rows, err := r.DB.QueryContext(ctx, query)
 	if err != nil {
@@ -34,12 +37,25 @@ func (r *IndexRepository) ListTargets(ctx context.Context, reindexAll bool) ([]m
 	items := make([]models.IndexTarget, 0)
 	for rows.Next() {
 		var item models.IndexTarget
-		if err := rows.Scan(&item.ID, &item.Title, &item.FilePath); err != nil {
+		if err := rows.Scan(&item.ID, &item.Title); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
 	}
 	return items, rows.Err()
+}
+
+// LoadPDF lê o PDF do artigo no banco. É somente leitura, então os workers
+// podem chamá-lo em paralelo sem risco de deadlock.
+func (r *IndexRepository) LoadPDF(ctx context.Context, articleID uint64) ([]byte, error) {
+	var content []byte
+	err := r.DB.QueryRowContext(ctx,
+		`SELECT content FROM article_files WHERE article_id = ?`, articleID,
+	).Scan(&content)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrFileNotFound
+	}
+	return content, err
 }
 
 func (r *IndexRepository) MarkStatus(ctx context.Context, articleID uint64, status string) error {

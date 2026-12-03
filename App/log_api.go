@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"time"
 
@@ -51,7 +52,7 @@ func (a *App) ListOperationLogs(operation, dateFrom, dateTo string, limit int) [
 		Limit:     limit,
 	})
 	if err != nil {
-		fmt.Printf("Concordia: falha ao consultar histórico: %v\n", err)
+		log.Printf("Concordia: falha ao consultar histórico: %v", err)
 		return []models.OperationLog{}
 	}
 
