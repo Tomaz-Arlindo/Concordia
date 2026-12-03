@@ -75,7 +75,7 @@ func (a *App) connect(settings config.Settings) (bool, error) {
 		return false, fmt.Errorf("verificar tabelas: %w", err)
 	}
 	if !ready {
-		if _, err := config.ApplySchema(ctx, db); err != nil {
+		if err := config.ApplySchema(ctx, db); err != nil {
 			_ = db.Close()
 			return false, err
 		}

@@ -254,9 +254,8 @@ func SchemaReady(ctx context.Context, db *sql.DB) (bool, error) {
 }
 
 // ApplySchema executa o schema embutido (idempotente: CREATE TABLE IF NOT
-// EXISTS). Em bancos de versões anteriores, também move para article_files os
-// PDFs que estavam em disco. Devolve quantos PDFs foram migrados.
-func ApplySchema(ctx context.Context, db *sql.DB) (int, error) {
+// EXISTS).
+func ApplySchema(ctx context.Context, db *sql.DB) error {
 	var lines []string
 	for _, line := range strings.Split(strings.ReplaceAll(database.Schema, "\r\n", "\n"), "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), "--") {
@@ -270,52 +269,8 @@ func ApplySchema(ctx context.Context, db *sql.DB) (int, error) {
 			continue
 		}
 		if _, err := db.ExecContext(ctx, statement); err != nil {
-			return 0, fmt.Errorf("aplicar schema: %w", err)
+			return fmt.Errorf("aplicar schema: %w", err)
 		}
 	}
-	return migrateLegacyFiles(ctx, db), nil
-}
-
-// migrateLegacyFiles copia para o banco os PDFs de versões antigas (coluna
-// articles.file_path apontando para storage/articles). Falhas por arquivo são
-// ignoradas: o artigo continua listado, apenas sem PDF.
-func migrateLegacyFiles(ctx context.Context, db *sql.DB) int {
-	var hasColumn int
-	err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns
-		WHERE table_schema = DATABASE() AND table_name = 'articles' AND column_name = 'file_path'`).Scan(&hasColumn)
-	if err != nil || hasColumn == 0 {
-		return 0
-	}
-
-	rows, err := db.QueryContext(ctx, `SELECT a.id, a.file_path FROM articles a
-		WHERE COALESCE(a.file_path, '') <> ''
-		AND NOT EXISTS (SELECT 1 FROM article_files f WHERE f.article_id = a.id)`)
-	if err != nil {
-		return 0
-	}
-	type legacy struct {
-		id   uint64
-		path string
-	}
-	var pending []legacy
-	for rows.Next() {
-		var item legacy
-		if rows.Scan(&item.id, &item.path) == nil {
-			pending = append(pending, item)
-		}
-	}
-	rows.Close()
-
-	migrated := 0
-	for _, item := range pending {
-		data, err := os.ReadFile(filepath.FromSlash(item.path))
-		if err != nil {
-			continue
-		}
-		if _, err := db.ExecContext(ctx,
-			`INSERT INTO article_files (article_id, content) VALUES (?, ?)`, item.id, data); err == nil {
-			migrated++
-		}
-	}
-	return migrated
+	return nil
 }
