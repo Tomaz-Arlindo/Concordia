@@ -49,7 +49,6 @@ func TestMySQLIntegrationSprint09(t *testing.T) {
 	app.searchService = services.NewSearchService(repositories.NewIndexRepository(db))
 	app.logService = services.NewLogService(repositories.NewLogRepository(db))
 
-	var articlePaths []string
 	var userIDs []uint64
 	t.Cleanup(func() {
 		cleanupExec := func(query string, args ...any) {
@@ -60,32 +59,6 @@ func TestMySQLIntegrationSprint09(t *testing.T) {
 		cleanupExec(`DELETE FROM operation_logs WHERE details LIKE ?`, namePrefix+"%")
 		for _, id := range userIDs {
 			cleanupExec(`DELETE FROM operation_logs WHERE user_id = ?`, id)
-		}
-		rows, err := db.Query(`SELECT file_path FROM articles WHERE title LIKE ?`, namePrefix+"%")
-		if err == nil {
-			for rows.Next() {
-				var path string
-				if scanErr := rows.Scan(&path); scanErr != nil {
-					t.Errorf("leitura do caminho do artigo TESTE_ falhou: %v", scanErr)
-				} else if path != "" {
-					if removeErr := os.Remove(filepath.FromSlash(path)); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-						t.Errorf("remoção do PDF TESTE_ falhou: %v", removeErr)
-					}
-				}
-			}
-			if rowsErr := rows.Err(); rowsErr != nil {
-				t.Errorf("leitura dos artigos TESTE_ falhou: %v", rowsErr)
-			}
-			if closeErr := rows.Close(); closeErr != nil {
-				t.Errorf("fechamento dos resultados de artigos TESTE_ falhou: %v", closeErr)
-			}
-		} else {
-			t.Errorf("consulta dos artigos TESTE_ para limpeza falhou: %v", err)
-		}
-		for _, path := range articlePaths {
-			if err := os.Remove(filepath.FromSlash(path)); err != nil && !errors.Is(err, os.ErrNotExist) {
-				t.Errorf("remoção do PDF TESTE_ falhou: %v", err)
-			}
 		}
 		cleanupExec(`DELETE FROM articles WHERE title LIKE ?`, namePrefix+"%")
 		cleanupExec(`DELETE FROM users WHERE email = ?`, userEmail)
@@ -316,7 +289,13 @@ func TestMySQLIntegrationSprint09(t *testing.T) {
 			t.Fatalf("GetArticle da API falhou: %+v", detailResponse)
 		}
 		article := detailResponse.Article
-		articlePaths = append(articlePaths, article.FilePath)
+		stored, err := app.articleService.GetArticleFile(ctx, id)
+		if err != nil || len(stored) == 0 || string(stored[:5]) != "%PDF-" {
+			t.Fatalf("PDF não foi gravado no banco: tamanho=%d erro=%v", len(stored), err)
+		}
+		if article.Size != uint64(len(stored)) {
+			t.Fatalf("tamanho do artigo (%d) difere do PDF no banco (%d)", article.Size, len(stored))
+		}
 		if stats := app.GetCollectionStats(); stats.TotalArticles == 0 {
 			t.Fatalf("GetCollectionStats da API inesperado: %+v", stats)
 		}
@@ -332,8 +311,8 @@ func TestMySQLIntegrationSprint09(t *testing.T) {
 		if response := app.DeleteArticle(id); !response.Success {
 			t.Fatalf("DeleteArticle da API falhou: %+v", response)
 		}
-		if _, err := os.Stat(filepath.FromSlash(article.FilePath)); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("PDF permaneceu no disco após exclusão: %v", err)
+		if _, err := app.articleService.GetArticleFile(ctx, id); !errors.Is(err, repositories.ErrFileNotFound) {
+			t.Fatalf("PDF permaneceu no banco após exclusão: %v", err)
 		}
 		if err := app.articleService.UpdateArticle(ctx, services.UpdateArticleInput{
 			ID: id, Title: namePrefix + " artigo removido", SourceID: sourceID,
@@ -348,21 +327,6 @@ func TestMySQLIntegrationSprint09(t *testing.T) {
 		}
 		if response := app.DeleteArticle(id); response.Success {
 			t.Fatalf("API aceitou exclusão de artigo inexistente: %+v", response)
-		}
-	})
-
-	t.Run("falha ao remover PDF é reportada", func(t *testing.T) {
-		folder := t.TempDir()
-		if err := os.WriteFile(filepath.Join(folder, "keep.txt"), []byte("TESTE_"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		result, err := db.ExecContext(ctx, `INSERT INTO articles (title, file_path, index_status) VALUES (?, ?, 'PENDING')`, namePrefix+" remoção falha", filepath.ToSlash(folder))
-		if err != nil {
-			t.Fatal(err)
-		}
-		id, _ := result.LastInsertId()
-		if err := app.articleService.DeleteArticle(ctx, uint64(id)); err == nil {
-			t.Fatal("falha de remoção do filesystem não foi reportada")
 		}
 	})
 

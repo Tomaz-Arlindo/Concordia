@@ -2,7 +2,7 @@ package main
 
 import (
 	"errors"
-	"fmt"
+	"log"
 
 	"desktop/internal/models"
 	"desktop/internal/repositories"
@@ -19,7 +19,7 @@ func (a *App) NeedsAdminSetup() bool {
 	}
 	needs, err := a.adminSetupService().NeedsSetup(a.ctx)
 	if err != nil {
-		fmt.Printf("Concordia: falha ao verificar administrador: %v\n", err)
+		log.Printf("Concordia: falha ao verificar administrador: %v", err)
 		return false
 	}
 	return needs

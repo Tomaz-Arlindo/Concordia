@@ -1,13 +1,13 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -21,7 +21,12 @@ import (
 var (
 	ErrInvalidArticle = errors.New("dados do artigo inválidos")
 	ErrDuplicateFile  = errors.New("arquivo já importado")
+	ErrPDFTooLarge    = errors.New("PDF maior que o limite de 50 MB")
 )
+
+// maxPDFSize respeita o max_allowed_packet padrão do MySQL (64 MB) com folga
+// para os demais campos do INSERT.
+const maxPDFSize = 50 << 20
 
 type ArticleService struct {
 	db       *sql.DB
@@ -107,8 +112,11 @@ func (s *ArticleService) ImportPDF(ctx context.Context, input ImportArticleInput
 		return 0, ErrInvalidArticle
 	}
 
-	checksum, size, err := inspectPDF(input.OriginalPath)
+	data, checksum, err := readPDF(input.OriginalPath)
 	if err != nil {
+		if errors.Is(err, ErrPDFTooLarge) {
+			return 0, err
+		}
 		return 0, ErrInvalidArticle
 	}
 
@@ -120,33 +128,14 @@ func (s *ArticleService) ImportPDF(ctx context.Context, input ImportArticleInput
 		return 0, ErrDuplicateFile
 	}
 
-	storageDir := filepath.Join("storage", "articles")
-	if err := os.MkdirAll(storageDir, 0o755); err != nil {
-		return 0, err
-	}
-
-	destinationRelative := filepath.ToSlash(filepath.Join(storageDir, checksum+".pdf"))
-	destinationOS := filepath.FromSlash(destinationRelative)
-
-	if err := copyFile(input.OriginalPath, destinationOS); err != nil {
-		return 0, err
-	}
-
-	articleID, err := s.createArticleTransaction(ctx, input, checksum, uint64(size), destinationRelative)
-	if err != nil {
-		_ = os.Remove(destinationOS)
-		return 0, err
-	}
-
-	return articleID, nil
+	return s.createArticleTransaction(ctx, input, checksum, data)
 }
 
 func (s *ArticleService) createArticleTransaction(
 	ctx context.Context,
 	input ImportArticleInput,
 	checksum string,
-	size uint64,
-	filePath string,
+	data []byte,
 ) (uint64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -160,7 +149,6 @@ func (s *ArticleService) createArticleTransaction(
 			title,
 			description,
 			filename,
-			file_path,
 			content_type,
 			size,
 			user_id,
@@ -174,7 +162,6 @@ func (s *ArticleService) createArticleTransaction(
 		) VALUES (
 			?,
 			NULLIF(?, ''),
-			?,
 			?,
 			'application/pdf',
 			?,
@@ -190,8 +177,7 @@ func (s *ArticleService) createArticleTransaction(
 		input.Title,
 		input.Description,
 		filepath.Base(input.OriginalPath),
-		filePath,
-		size,
+		uint64(len(data)),
 		input.UserID,
 		input.SourceID,
 		input.ExternalID,
@@ -209,6 +195,15 @@ func (s *ArticleService) createArticleTransaction(
 		return 0, err
 	}
 	articleID := uint64(rawID)
+
+	if _, err := tx.ExecContext(
+		ctx,
+		`INSERT INTO article_files (article_id, content) VALUES (?, ?)`,
+		articleID,
+		data,
+	); err != nil {
+		return 0, fmt.Errorf("gravar PDF no banco: %w", err)
+	}
 
 	if err := replaceAuthors(ctx, tx, articleID, parseAuthors(input.AuthorsCSV)); err != nil {
 		return 0, err
@@ -280,17 +275,12 @@ func (s *ArticleService) UpdateArticle(ctx context.Context, input UpdateArticleI
 }
 
 func (s *ArticleService) DeleteArticle(ctx context.Context, id uint64) error {
-	path, err := s.articles.Delete(ctx, id)
-	if err != nil {
-		return err
-	}
+	return s.articles.Delete(ctx, id)
+}
 
-	if path != "" {
-		if err := os.Remove(filepath.FromSlash(path)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("remover PDF do artigo: %w", err)
-		}
-	}
-	return nil
+// GetArticleFile devolve o PDF armazenado no banco.
+func (s *ArticleService) GetArticleFile(ctx context.Context, id uint64) ([]byte, error) {
+	return s.articles.GetFile(ctx, id)
 }
 
 func validatePublicationDate(value string) error {
@@ -307,53 +297,30 @@ func validatePublicationDate(value string) error {
 	return nil
 }
 
-func inspectPDF(path string) (string, int64, error) {
-	file, err := os.Open(path)
+// readPDF lê o arquivo escolhido, valida o cabeçalho %PDF- e o tamanho, e
+// devolve o conteúdo com o SHA-256 (usado na detecção de duplicados).
+func readPDF(path string) ([]byte, string, error) {
+	info, err := os.Stat(path)
 	if err != nil {
-		return "", 0, err
+		return nil, "", err
 	}
-	defer file.Close()
-
-	header := make([]byte, 5)
-	if _, err := io.ReadFull(file, header); err != nil {
-		return "", 0, err
-	}
-	if string(header) != "%PDF-" {
-		return "", 0, errors.New("arquivo não é um PDF válido")
+	if info.Size() > maxPDFSize {
+		return nil, "", ErrPDFTooLarge
 	}
 
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return "", 0, err
-	}
-
-	hash := sha256.New()
-	size, err := io.Copy(hash, file)
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", 0, err
+		return nil, "", err
+	}
+	if len(data) > maxPDFSize {
+		return nil, "", ErrPDFTooLarge
+	}
+	if !bytes.HasPrefix(data, []byte("%PDF-")) {
+		return nil, "", errors.New("arquivo não é um PDF válido")
 	}
 
-	return hex.EncodeToString(hash.Sum(nil)), size, nil
-}
-
-func copyFile(source, destination string) error {
-	in, err := os.Open(source)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-
-	out, err := os.Create(destination)
-	if err != nil {
-		return err
-	}
-
-	_, copyErr := io.Copy(out, in)
-	closeErr := out.Close()
-
-	if copyErr != nil {
-		return copyErr
-	}
-	return closeErr
+	sum := sha256.Sum256(data)
+	return data, hex.EncodeToString(sum[:]), nil
 }
 
 func parseAuthors(csv string) []string {

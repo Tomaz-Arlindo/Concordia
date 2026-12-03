@@ -5,12 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 
 	"desktop/internal/config"
 	"desktop/internal/models"
-	"desktop/internal/repositories"
 	"desktop/internal/services"
 
 	"github.com/joho/godotenv"
@@ -25,6 +25,7 @@ type App struct {
 	searchService   *services.SearchService
 	logService      *services.LogService
 
+	connMu      sync.Mutex // troca/encerramento da conexão
 	mu          sync.RWMutex
 	currentUser *models.User
 	selectedPDF string
@@ -38,31 +39,9 @@ func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	_ = godotenv.Load()
 
-	db, err := config.ConnectDatabase()
-	if err != nil {
-		fmt.Printf("Concordia: falha ao conectar ao banco: %v\n", err)
-		return
+	if _, err := a.connect(config.LoadSettings()); err != nil {
+		log.Printf("Concordia: falha ao conectar ao banco: %v", err)
 	}
-
-	a.db = db
-
-	userRepo := repositories.NewUserRepository(db)
-	articleRepo := repositories.NewArticleRepository(db)
-	sourceRepo := repositories.NewSourceRepository(db)
-	indexRepo := repositories.NewIndexRepository(db)
-	logRepo := repositories.NewLogRepository(db)
-
-	if err := sourceRepo.EnsureDefaults(ctx); err != nil {
-		fmt.Printf("Concordia: aviso ao garantir fontes padrão: %v\n", err)
-	}
-
-	a.authService = services.NewAuthService(userRepo)
-	a.articleService = services.NewArticleService(db, articleRepo, sourceRepo)
-	a.indexingService = services.NewIndexingService(indexRepo)
-	a.searchService = services.NewSearchService(indexRepo)
-	a.logService = services.NewLogService(logRepo)
-
-	fmt.Println("Concordia: conexão com MySQL estabelecida.")
 }
 
 func (a *App) shutdown(ctx context.Context) {
@@ -74,14 +53,11 @@ func (a *App) shutdown(ctx context.Context) {
 type HealthResponse struct {
 	Status   string `json:"status"`
 	Database string `json:"database"`
+	Message  string `json:"message,omitempty"`
 }
 
 func (a *App) Health() HealthResponse {
-	if a.db == nil {
-		return HealthResponse{Status: "error", Database: "disconnected"}
-	}
-
-	if err := a.db.PingContext(a.ctx); err != nil {
+	if err := a.pingDatabase(); err != nil {
 		return HealthResponse{Status: "error", Database: "disconnected"}
 	}
 

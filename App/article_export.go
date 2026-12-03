@@ -1,9 +1,8 @@
 package main
 
 import (
-	"errors"
 	"fmt"
-	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,11 +28,11 @@ func (a *App) ExportArticlePDF(id uint64) ExportResponse {
 		return ExportResponse{Success: false, Message: "Artigo não encontrado."}
 	}
 
-	source := filepath.FromSlash(article.FilePath)
-	if _, err := os.Stat(source); err != nil {
+	content, err := a.articleService.GetArticleFile(a.ctx, id)
+	if err != nil {
 		return ExportResponse{
 			Success: false,
-			Message: "O arquivo PDF deste artigo não foi encontrado no armazenamento.",
+			Message: "O PDF deste artigo não foi encontrado no banco de dados.",
 		}
 	}
 
@@ -57,8 +56,8 @@ func (a *App) ExportArticlePDF(id uint64) ExportResponse {
 		path += ".pdf"
 	}
 
-	if err := exportCopyFile(source, path); err != nil {
-		fmt.Printf("Concordia: falha ao exportar PDF do artigo %d: %v\n", article.ID, err)
+	if err := writeExportedPDF(path, content); err != nil {
+		log.Printf("Concordia: falha ao exportar PDF do artigo %d: %v", article.ID, err)
 		return ExportResponse{Success: false, Message: "Não foi possível gravar o arquivo."}
 	}
 
@@ -80,29 +79,10 @@ func (a *App) ExportArticlePDF(id uint64) ExportResponse {
 	}
 }
 
-func exportCopyFile(source, destination string) error {
-	if srcInfo, err := os.Stat(source); err == nil {
-		if dstInfo, err := os.Stat(destination); err == nil && os.SameFile(srcInfo, dstInfo) {
-			return errors.New("origem e destino são o mesmo arquivo")
-		}
-	}
-
-	in, err := os.Open(source)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-
-	out, err := os.Create(destination)
-	if err != nil {
-		return err
-	}
-
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
+func writeExportedPDF(destination string, content []byte) error {
+	if err := os.WriteFile(destination, content, 0o644); err != nil {
 		_ = os.Remove(destination)
 		return err
 	}
-
-	return out.Close()
+	return nil
 }

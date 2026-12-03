@@ -1,9 +1,9 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"errors"
-	"os"
 	"strings"
 
 	pdfextract "github.com/giraffesyo/pdf"
@@ -11,19 +11,9 @@ import (
 
 var ErrNoExtractableText = errors.New("PDF sem texto extraível")
 
-func ExtractPDFText(ctx context.Context, path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-
-	info, err := file.Stat()
-	if err != nil {
-		return "", err
-	}
-
-	doc, err := pdfextract.Extract(ctx, file, info.Size())
+// ExtractPDFText extrai o texto de um PDF já carregado em memória.
+func ExtractPDFText(ctx context.Context, data []byte) (string, error) {
+	doc, err := pdfextract.Extract(ctx, bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return "", err
 	}

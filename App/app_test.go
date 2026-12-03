@@ -23,23 +23,18 @@ func TestValidEmail(t *testing.T) {
 	}
 }
 
-func TestExportCopyFileCopiesAndRejectsSamePath(t *testing.T) {
-	dir := t.TempDir()
-	source := filepath.Join(dir, "origem.pdf")
-	destination := filepath.Join(dir, "destino.pdf")
+func TestWriteExportedPDFWritesContent(t *testing.T) {
+	destination := filepath.Join(t.TempDir(), "destino.pdf")
 	content := []byte("%PDF-1.4 TESTE_")
-	if err := os.WriteFile(source, content, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := exportCopyFile(source, destination); err != nil {
+	if err := writeExportedPDF(destination, content); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(destination)
 	if err != nil || string(got) != string(content) {
 		t.Fatalf("conteúdo exportado divergente: %q, erro=%v", got, err)
 	}
-	if err := exportCopyFile(source, source); err == nil || !strings.Contains(err.Error(), "mesmo arquivo") {
-		t.Fatalf("esperava rejeição da mesma origem/destino, recebido: %v", err)
+	if err := writeExportedPDF(filepath.Join(t.TempDir(), "inexistente", "x.pdf"), content); err == nil {
+		t.Fatal("esperava erro ao gravar em pasta inexistente")
 	}
 }
 

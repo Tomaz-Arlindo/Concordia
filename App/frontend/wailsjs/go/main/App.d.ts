@@ -3,6 +3,8 @@
 import {main} from '../models';
 import {models} from '../models';
 
+export function CheckConnection():Promise<main.ConnectionCheck>;
+
 export function CreateInitialAdmin(arg1:string,arg2:string,arg3:string):Promise<main.AuthResponse>;
 
 export function DeleteArticle(arg1:number):Promise<main.ActionResponse>;
@@ -18,6 +20,8 @@ export function GetArticle(arg1:number):Promise<main.ArticleDetailResponse>;
 export function GetCollectionStats():Promise<models.CollectionStats>;
 
 export function GetCurrentUser():Promise<models.User>;
+
+export function GetDatabaseSettings():Promise<main.DatabaseSettings>;
 
 export function GetIndexingOverview():Promise<models.IndexingOverview>;
 
@@ -49,6 +53,8 @@ export function Register(arg1:string,arg2:string,arg3:string):Promise<main.AuthR
 
 export function RunIndexingBenchmark():Promise<main.BenchmarkResponse>;
 
+export function SaveDatabaseSettings(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string):Promise<main.DatabaseResponse>;
+
 export function SearchArticles(arg1:string):Promise<Array<models.ArticleSummary>>;
 
 export function SearchBM25(arg1:string,arg2:number):Promise<Array<models.SearchResult>>;
@@ -58,6 +64,8 @@ export function SearchBM25Filtered(arg1:string,arg2:string,arg3:string,arg4:stri
 export function SelectPDF():Promise<main.FileSelectionResponse>;
 
 export function StartIndexing(arg1:number,arg2:boolean):Promise<main.IndexingResponse>;
+
+export function TestDatabaseSettings(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string):Promise<main.DatabaseResponse>;
 
 export function UpdateArticle(arg1:number,arg2:string,arg3:string,arg4:number,arg5:string,arg6:string,arg7:string,arg8:string,arg9:string):Promise<main.ActionResponse>;
 

@@ -9,6 +9,7 @@ export type User = {
 export type HealthStatus = {
   status: string
   database: string
+  message?: string
 }
 
 export type AuthResponse = {
@@ -37,7 +38,6 @@ export type ArticleSummary = {
 }
 
 export type ArticleDetail = ArticleSummary & {
-  file_path: string
   content_type: string
   size: number
   user_id: number

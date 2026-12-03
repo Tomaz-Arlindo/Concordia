@@ -1,9 +1,8 @@
 package models
 
 type IndexTarget struct {
-	ID       uint64 `json:"id"`
-	Title    string `json:"title"`
-	FilePath string `json:"file_path"`
+	ID    uint64 `json:"id"`
+	Title string `json:"title"`
 }
 
 type TermStat struct {

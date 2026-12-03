@@ -12,7 +12,7 @@ import (
 
 // benchmarkOnce separa explicitamente o benchmark em duas fases:
 //
-//  1. processamento paralelizável: PDF -> texto -> tokens -> índice local;
+//  1. processamento paralelizável: PDF (lido do banco) -> texto -> tokens -> índice local;
 //  2. persistência serial: escrita do índice no MySQL + recálculo de DF.
 //
 // A separação é intencional. O pipeline normal continua usando workers e um
@@ -150,6 +150,6 @@ func (s *IndexingService) Benchmark(ctx context.Context) (models.BenchmarkReport
 
 	return models.BenchmarkReport{
 		Results: results,
-		Note:    "O benchmark separa a etapa paralelizável (extração + tokenização + índice local) da persistência serial no MySQL. O speedup de processamento mostra o efeito das goroutines; o speedup total inclui o gargalo do banco. A porcentagem MySQL mostra quanto do tempo fim-a-fim ficou na etapa serial.",
+		Note:    "O benchmark separa a etapa paralelizável (leitura do PDF no banco + extração + tokenização + índice local) da persistência serial no MySQL. O speedup de processamento mostra o efeito das goroutines; o speedup total inclui o gargalo do banco. A porcentagem MySQL mostra quanto do tempo fim-a-fim ficou na etapa serial.",
 	}, nil
 }

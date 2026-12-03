@@ -64,13 +64,9 @@ term_occurrences
 article_index_stats
 ```
 
-Os PDFs não são armazenados como BLOB. O arquivo fica em:
+Os PDFs ficam no próprio banco, na tabela `article_files` (`content LONGBLOB`, uma linha por artigo, com exclusão em cascata). A tabela é separada de `articles` para que listagens, buscas e o dashboard nunca carreguem o binário. Cada worker de indexação lê o PDF do seu artigo (consulta somente leitura) e exportação lê o mesmo registro. O banco mantém também metadados e `checksum_sha256`.
 
-```text
-storage/articles/
-```
-
-O banco mantém `file_path`, metadados e `checksum_sha256`.
+Configuração de conexão e logs ficam na pasta de dados do usuário (`%AppData%\Concordia`: `config.json` e `concordia.log`), definidos pelo menu de conexão da tela de login. O schema é embutido no executável e aplicado automaticamente em banco sem tabelas.
 
 ## Indexação paralela
 

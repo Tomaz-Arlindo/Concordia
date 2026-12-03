@@ -9,7 +9,10 @@ import (
 	"desktop/internal/models"
 )
 
-var ErrArticleNotFound = errors.New("artigo não encontrado")
+var (
+	ErrArticleNotFound = errors.New("artigo não encontrado")
+	ErrFileNotFound    = errors.New("PDF do artigo não encontrado no banco")
+)
 
 type ArticleRepository struct {
 	DB *sql.DB
@@ -110,7 +113,6 @@ func (r *ArticleRepository) GetByID(ctx context.Context, id uint64) (*models.Art
 			a.title,
 			COALESCE(a.description, ''),
 			COALESCE(a.filename, ''),
-			COALESCE(a.file_path, ''),
 			COALESCE(a.content_type, ''),
 			COALESCE(a.size, 0),
 			COALESCE(a.user_id, 0),
@@ -144,7 +146,6 @@ func (r *ArticleRepository) GetByID(ctx context.Context, id uint64) (*models.Art
 		&item.Title,
 		&item.Description,
 		&item.Filename,
-		&item.FilePath,
 		&item.ContentType,
 		&item.Size,
 		&item.UserID,
@@ -181,32 +182,37 @@ func (r *ArticleRepository) ChecksumExists(ctx context.Context, checksum string)
 	return count > 0, err
 }
 
-func (r *ArticleRepository) Delete(ctx context.Context, id uint64) (string, error) {
-	var path string
-	err := r.DB.QueryRowContext(
-		ctx,
-		`SELECT COALESCE(file_path, '') FROM articles WHERE id = ?`,
-		id,
-	).Scan(&path)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrArticleNotFound
-	}
-	if err != nil {
-		return "", err
-	}
-
+// Delete remove o artigo; o PDF (article_files) e o índice saem em cascata.
+func (r *ArticleRepository) Delete(ctx context.Context, id uint64) error {
 	result, err := r.DB.ExecContext(ctx, `DELETE FROM articles WHERE id = ?`, id)
 	if err != nil {
-		return "", err
+		return err
 	}
 	affected, err := result.RowsAffected()
 	if err != nil {
-		return "", err
+		return err
 	}
 	if affected == 0 {
-		return "", ErrArticleNotFound
+		return ErrArticleNotFound
 	}
-	return path, nil
+	return nil
+}
+
+// GetFile devolve o PDF armazenado no banco.
+func (r *ArticleRepository) GetFile(ctx context.Context, id uint64) ([]byte, error) {
+	var content []byte
+	err := r.DB.QueryRowContext(
+		ctx,
+		`SELECT content FROM article_files WHERE article_id = ?`,
+		id,
+	).Scan(&content)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrFileNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return content, nil
 }
 
 func (r *ArticleRepository) GetStats(ctx context.Context) (models.CollectionStats, error) {

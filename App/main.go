@@ -12,6 +12,9 @@ import (
 var assets embed.FS
 
 func main() {
+	closeLog := setupLogging()
+	defer closeLog()
+
 	app := NewApp()
 
 	err := wails.Run(&options.App{

@@ -142,6 +142,58 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class ConnectionCheck {
+	    connected: boolean;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ConnectionCheck(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connected = source["connected"];
+	        this.message = source["message"];
+	    }
+	}
+	export class DatabaseResponse {
+	    success: boolean;
+	    message: string;
+	    migrated: boolean;
+	    needs_admin: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DatabaseResponse(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.success = source["success"];
+	        this.message = source["message"];
+	        this.migrated = source["migrated"];
+	        this.needs_admin = source["needs_admin"];
+	    }
+	}
+	export class DatabaseSettings {
+	    host: string;
+	    port: string;
+	    user: string;
+	    password: string;
+	    name: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DatabaseSettings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.host = source["host"];
+	        this.port = source["port"];
+	        this.user = source["user"];
+	        this.password = source["password"];
+	        this.name = source["name"];
+	    }
+	}
 	export class ExportResponse {
 	    success: boolean;
 	    message: string;
@@ -181,6 +233,7 @@ export namespace main {
 	export class HealthResponse {
 	    status: string;
 	    database: string;
+	    message?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new HealthResponse(source);
@@ -190,6 +243,7 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.status = source["status"];
 	        this.database = source["database"];
+	        this.message = source["message"];
 	    }
 	}
 	export class IndexingResponse {
@@ -270,7 +324,6 @@ export namespace models {
 	    title: string;
 	    description: string;
 	    filename: string;
-	    file_path: string;
 	    content_type: string;
 	    size: number;
 	    user_id: number;
@@ -299,7 +352,6 @@ export namespace models {
 	        this.title = source["title"];
 	        this.description = source["description"];
 	        this.filename = source["filename"];
-	        this.file_path = source["file_path"];
 	        this.content_type = source["content_type"];
 	        this.size = source["size"];
 	        this.user_id = source["user_id"];
