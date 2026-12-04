@@ -448,7 +448,7 @@ function App() {
         50,
       )
       const ranked = (result || []) as SearchResult[]
-      setArticles(ranked.map((item) => ({ ...item, created_at: '' })))
+      setArticles(ranked)
       setSearchMode('bm25')
       if (ranked.length === 0) {
         setWorkspaceMessage('Nenhum resultado BM25 encontrado. Verifique se os artigos já foram indexados.')
@@ -1929,14 +1929,16 @@ function BarList({
 }
 
 function formatarData(data: string) {
-  const [dataParte, horaParte] = data.split('T');
-  const [ano, mes, dia] = dataParte.split('-');
+  if (!data) return '—'
+  const [dataParte, horaParte] = data.split('T')
+  const [ano, mes, dia] = dataParte.split('-')
+  if (!ano || !mes || !dia) return '—'
 
-  const dataFormatada = `${dia}/${mes}/${ano}`;
+  const dataFormatada = `${dia}/${mes}/${ano}`
 
   return horaParte
     ? `${dataFormatada} ${horaParte.substring(0, 5)}`
-    : dataFormatada;
+    : dataFormatada
 }
 
 function ArticleList({

@@ -273,6 +273,7 @@ func (r *IndexRepository) SearchResultByArticleID(ctx context.Context, articleID
 			auth.authors,
 			COALESCE(a.language_code, ''),
 			COALESCE(DATE_FORMAT(a.publication_date, '%Y-%m-%d'), ''),
+			a.created_at,
 			a.index_status
 		 FROM articles a
 		 LEFT JOIN article_sources s ON s.id = a.source_id
@@ -295,6 +296,7 @@ func (r *IndexRepository) SearchResultByArticleID(ctx context.Context, articleID
 		&authors,
 		&item.LanguageCode,
 		&item.PublicationDate,
+		&item.CreatedAt,
 		&item.IndexStatus,
 	)
 	if err != nil {
