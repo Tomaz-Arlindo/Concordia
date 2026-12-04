@@ -86,6 +86,7 @@ export type SearchResult = {
   authors: string
   language_code: string
   publication_date: string
+  created_at: string
   index_status: string
   score: number
   matched_terms: string
