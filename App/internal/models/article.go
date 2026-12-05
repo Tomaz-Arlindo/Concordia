@@ -26,7 +26,6 @@ type ArticleDetail struct {
 	Title           string    `json:"title"`
 	Description     string    `json:"description"`
 	Filename        string    `json:"filename"`
-	FilePath        string    `json:"file_path"`
 	ContentType     string    `json:"content_type"`
 	Size            uint64    `json:"size"`
 	UserID          uint64    `json:"user_id"`

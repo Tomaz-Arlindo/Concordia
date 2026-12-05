@@ -28,7 +28,10 @@ import {
   ListUsers,
   UpdateUserRole,
   ExportArticlePDF,
+  CheckConnection,
 } from '../wailsjs/go/main/App'
+
+import { DatabaseSettingsModal, NoticeDialog, useConfirm } from './dialogs'
 
 import {
   Quit
@@ -148,6 +151,9 @@ function App() {
 
 
   const [checkingDb, setCheckingDb] = useState(false)
+  const [showDbSettings, setShowDbSettings] = useState(false)
+  const [connectionError, setConnectionError] = useState<string | null>(null)
+  const { confirm, dialog: confirmDialog } = useConfirm()
 
   async function handleReconnect() {
     setCheckingDb(true)
@@ -191,6 +197,40 @@ function App() {
   useEffect(() => {
     if (!user) return
     refreshWorkspace()
+  }, [user])
+
+  // Monitor de conexão: enquanto há sessão, confere o banco a cada 5 s. Se cair,
+  // o backend encerra a sessão e aqui mostramos o erro e voltamos ao login.
+  useEffect(() => {
+    if (!user) return
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout>
+
+    async function tick() {
+      try {
+        const status = await CheckConnection()
+        if (cancelled) return
+        if (!status.connected) {
+          setHealth({ status: 'error', database: 'disconnected' })
+          setConnectionError(status.message || 'A conexão com o banco de dados foi perdida.')
+          setUser(null)
+          setScreen('dashboard')
+          setDetailArticle(null)
+          setWorkspaceMessage('')
+          setMessage('')
+          return
+        }
+      } catch {
+        // falha de comunicação com o backend: tenta de novo no próximo ciclo
+      }
+      if (!cancelled) timer = setTimeout(tick, 5000)
+    }
+
+    timer = setTimeout(tick, 5000)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
   }, [user])
 
   const [exportingId, setExportingId] = useState<number | null>(null)
@@ -408,7 +448,7 @@ function App() {
         50,
       )
       const ranked = (result || []) as SearchResult[]
-      setArticles(ranked.map((item) => ({ ...item, created_at: '' })))
+      setArticles(ranked)
       setSearchMode('bm25')
       if (ranked.length === 0) {
         setWorkspaceMessage('Nenhum resultado BM25 encontrado. Verifique se os artigos já foram indexados.')
@@ -503,6 +543,8 @@ function App() {
         await refreshWorkspace()
         setScreen('articles')
       }
+    } catch {
+      setWorkspaceMessage('Não foi possível importar o artigo.')
     } finally {
       setLoading(false)
     }
@@ -550,23 +592,33 @@ function App() {
         await refreshWorkspace()
         setScreen('articles')
       }
+    } catch {
+      setWorkspaceMessage('Não foi possível salvar as alterações.')
     } finally {
       setLoading(false)
     }
   }
 
   async function deleteArticle(id: number) {
-    const accepted = window.confirm(
-      'Tem certeza que deseja excluir este artigo? O PDF armazenado também será removido.',
-    )
+    const accepted = await confirm({
+      title: 'Excluir artigo?',
+      message:
+        'Esta ação não pode ser desfeita. O artigo, o PDF armazenado no banco e o índice de busca dele serão removidos.',
+      confirmLabel: 'Excluir',
+      danger: true,
+    })
     if (!accepted) return
 
-    const response = await DeleteArticle(id)
-    setWorkspaceMessage(response.message)
+    try {
+      const response = await DeleteArticle(id)
+      setWorkspaceMessage(response.message)
 
-    if (response.success) {
-      setDetailArticle(null)
-      await refreshWorkspace()
+      if (response.success) {
+        setDetailArticle(null)
+        await refreshWorkspace()
+      }
+    } catch {
+      setWorkspaceMessage('Não foi possível excluir o artigo.')
     }
   }
 
@@ -792,6 +844,25 @@ function App() {
     return (
       <main className="auth-layout">
         {adminSetupModal}
+        {showDbSettings && (
+          <DatabaseSettingsModal
+            onClose={() => setShowDbSettings(false)}
+            onSaved={(saved) => {
+              setShowDbSettings(false)
+              setHealth({ status: 'ok', database: 'connected' })
+              setNeedsAdminSetup(saved.needsAdmin)
+              setMessage(saved.message)
+            }}
+          />
+        )}
+        {connectionError && (
+          <NoticeDialog
+            title="Conexão com o banco perdida"
+            message="O Concordia perdeu a conexão com o banco de dados e a sessão foi encerrada. Você voltou para a tela de login."
+            detail={connectionError}
+            onClose={() => setConnectionError(null)}
+          />
+        )}
         <section className="presentation">
           <div className="presentation-inner">
             <div className="brand large">
@@ -819,6 +890,7 @@ function App() {
                 checking={checkingDb}
                 label={databaseOnline ? 'Banco conectado' : 'Banco desconectado'}
                 onReconnect={handleReconnect}
+                onSettings={() => setShowDbSettings(true)}
               />
             </div>
 
@@ -897,6 +969,7 @@ function App() {
 
   return (
     <main className="app-shell">
+      {confirmDialog}
       {needsAdminSetup ? (
         <AdminSetupModal
           onCreated={(created) => {
@@ -1251,7 +1324,7 @@ function App() {
           <>
             <ArticleForm
               title="Importar novo artigo"
-              description="O PDF será copiado para storage/articles e os metadados serão persistidos no MySQL."
+              description="O PDF e os metadados serão gravados no banco de dados MySQL."
               form={articleForm}
               setForm={setArticleForm}
               sources={sources}
@@ -1856,14 +1929,16 @@ function BarList({
 }
 
 function formatarData(data: string) {
-  const [dataParte, horaParte] = data.split('T');
-  const [ano, mes, dia] = dataParte.split('-');
+  if (!data) return '—'
+  const [dataParte, horaParte] = data.split('T')
+  const [ano, mes, dia] = dataParte.split('-')
+  if (!ano || !mes || !dia) return '—'
 
-  const dataFormatada = `${dia}/${mes}/${ano}`;
+  const dataFormatada = `${dia}/${mes}/${ano}`
 
   return horaParte
     ? `${dataFormatada} ${horaParte.substring(0, 5)}`
-    : dataFormatada;
+    : dataFormatada
 }
 
 function ArticleList({
@@ -1950,9 +2025,10 @@ type DbStatusProps = {
   checking: boolean
   label: string
   onReconnect: () => void
+  onSettings?: () => void // somente na tela de login
 }
 
-function DatabaseStatus({ online, checking, label, onReconnect }: DbStatusProps) {
+function DatabaseStatus({ online, checking, label, onReconnect, onSettings }: DbStatusProps) {
   return (
     <div className="database-status">
       <span className={`database-pill ${online ? 'online' : 'offline'}`}>
@@ -1969,6 +2045,21 @@ function DatabaseStatus({ online, checking, label, onReconnect }: DbStatusProps)
       >
         ↻
       </button>
+      {onSettings && (
+        <button
+          type="button"
+          className="database-refresh"
+          onClick={onSettings}
+          disabled={checking}
+          title="Configurar conexão com o banco"
+          aria-label="Configurar conexão com o banco"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+      )}
     </div>
   )
 }

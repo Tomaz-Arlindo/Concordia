@@ -168,14 +168,13 @@ func TestMySQLRepositoriesIntegration(t *testing.T) {
 	}
 
 	checksum := fmt.Sprintf("%064x", time.Now().UnixNano())
-	filePath := "storage/articles/" + strings.ToLower(prefix) + ".pdf"
 	result, err := db.ExecContext(
 		ctx,
 		`INSERT INTO articles
-			(title, description, filename, file_path, content_type, size, user_id, source_id,
+			(title, description, filename, content_type, size, user_id, source_id,
 			 external_id, language_code, publication_date, checksum_sha256, index_status)
-		 VALUES (?, ?, ?, ?, 'application/pdf', 123, ?, ?, ?, 'pt-BR', '2020-02-29', ?, 'PENDING')`,
-		prefix+" artigo", prefix+" descrição", prefix+".pdf", filePath,
+		 VALUES (?, ?, ?, 'application/pdf', 123, ?, ?, ?, 'pt-BR', '2020-02-29', ?, 'PENDING')`,
+		prefix+" artigo", prefix+" descrição", prefix+".pdf",
 		userID, sourceID, prefix, checksum,
 	)
 	if err != nil {
@@ -186,6 +185,10 @@ func TestMySQLRepositoriesIntegration(t *testing.T) {
 		t.Fatalf("LastInsertId do artigo falhou: %v", err)
 	}
 	articleID = uint64(rawArticleID)
+	pdfContent := []byte("%PDF-1.4 TESTE_repositorio")
+	if _, err := db.ExecContext(ctx, `INSERT INTO article_files (article_id, content) VALUES (?, ?)`, articleID, pdfContent); err != nil {
+		t.Fatalf("não foi possível gravar PDF de teste no banco: %v", err)
+	}
 
 	authorName := prefix + " autor"
 	authorResult, err := db.ExecContext(ctx, `INSERT INTO authors (name) VALUES (?)`, authorName)
@@ -342,11 +345,21 @@ func TestMySQLRepositoriesIntegration(t *testing.T) {
 		t.Fatalf("usuário excluído ainda foi encontrado: %v", err)
 	}
 
-	filePathResult, err := articles.Delete(ctx, articleID)
-	if err != nil || filePathResult != filePath {
-		t.Fatalf("Delete de artigo inesperado: path=%q erro=%v", filePathResult, err)
+	stored, err := articles.GetFile(ctx, articleID)
+	if err != nil || string(stored) != string(pdfContent) {
+		t.Fatalf("GetFile devolveu conteúdo inesperado: %q erro=%v", stored, err)
 	}
-	if _, err := articles.Delete(ctx, articleID); !errors.Is(err, ErrArticleNotFound) {
+	loaded, err := NewIndexRepository(db).LoadPDF(ctx, articleID)
+	if err != nil || string(loaded) != string(pdfContent) {
+		t.Fatalf("LoadPDF devolveu conteúdo inesperado: %q erro=%v", loaded, err)
+	}
+	if err := articles.Delete(ctx, articleID); err != nil {
+		t.Fatalf("Delete de artigo inesperado: %v", err)
+	}
+	if _, err := articles.GetFile(ctx, articleID); !errors.Is(err, ErrFileNotFound) {
+		t.Fatalf("PDF deveria sair em cascata com o artigo: %v", err)
+	}
+	if err := articles.Delete(ctx, articleID); !errors.Is(err, ErrArticleNotFound) {
 		t.Fatalf("Delete repetido deveria retornar ErrArticleNotFound: %v", err)
 	}
 }

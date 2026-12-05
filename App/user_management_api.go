@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log"
 
 	"desktop/internal/models"
 	"desktop/internal/repositories"
@@ -42,7 +43,7 @@ func (a *App) ListUsers() []models.User {
 	}
 	users, err := a.userManagementService().List(a.ctx)
 	if err != nil {
-		fmt.Printf("Concordia: falha ao listar usuários: %v\n", err)
+		log.Printf("Concordia: falha ao listar usuários: %v", err)
 		return []models.User{}
 	}
 	return users

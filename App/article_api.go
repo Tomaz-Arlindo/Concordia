@@ -161,7 +161,7 @@ func (a *App) ImportPDFBatch(sourceID uint64, languageCode string) BatchImportRe
 	}
 
 	paths, err := wailsruntime.OpenMultipleFilesDialog(a.ctx, wailsruntime.OpenDialogOptions{
-		Title: "Selecionar PDFs para benchmark",
+		Title: "Selecionar PDFs para importar",
 		Filters: []wailsruntime.FileFilter{
 			{
 				DisplayName: "Documentos PDF (*.pdf)",
@@ -295,6 +295,8 @@ func (a *App) ImportArticle(
 			return ActionResponse{Success: false, Message: "Data de publicação inválida; informe uma data real que não seja futura."}
 		case errors.Is(err, services.ErrDuplicateFile):
 			return ActionResponse{Success: false, Message: "Este PDF já foi importado anteriormente."}
+		case errors.Is(err, services.ErrPDFTooLarge):
+			return ActionResponse{Success: false, Message: "O PDF excede o limite de 50 MB."}
 		default:
 			return ActionResponse{Success: false, Message: fmt.Sprintf("Falha ao importar artigo: %v", err)}
 		}

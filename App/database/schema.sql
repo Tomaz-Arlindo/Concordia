@@ -1,11 +1,9 @@
 -- Concordia - Schema MySQL 8
--- Cria o banco, tabelas, índices, chaves estrangeiras e fontes padrão.
-
-CREATE DATABASE IF NOT EXISTS concordia
-CHARACTER SET utf8mb4
-COLLATE utf8mb4_unicode_ci;
-
-USE concordia;
+-- Cria tabelas, índices, chaves estrangeiras e fontes padrão.
+-- Este arquivo é embutido no executável e aplicado automaticamente pelo
+-- aplicativo (tela de login > engrenagem). O banco em si é criado pelo
+-- aplicativo com o nome informado. Para aplicar manualmente, crie o banco,
+-- selecione-o (USE nome;) e execute este arquivo.
 
 CREATE TABLE IF NOT EXISTS users (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -43,7 +41,6 @@ CREATE TABLE IF NOT EXISTS articles (
     title VARCHAR(500) NOT NULL,
     description TEXT,
     filename VARCHAR(255),
-    file_path VARCHAR(1000),
     content_type VARCHAR(100),
     size BIGINT UNSIGNED,
     user_id BIGINT UNSIGNED,
@@ -77,6 +74,19 @@ CREATE TABLE IF NOT EXISTS articles (
         FOREIGN KEY (source_id)
         REFERENCES article_sources(id)
         ON DELETE SET NULL
+        ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- O PDF de cada artigo fica no banco (LONGBLOB). Tabela separada para que
+-- listagens, buscas e o dashboard nunca carreguem o conteúdo binário.
+CREATE TABLE IF NOT EXISTS article_files (
+    article_id BIGINT UNSIGNED NOT NULL,
+    content LONGBLOB NOT NULL,
+    PRIMARY KEY (article_id),
+    CONSTRAINT fk_article_files_article
+        FOREIGN KEY (article_id)
+        REFERENCES articles(id)
+        ON DELETE CASCADE
         ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

@@ -3,7 +3,7 @@ package services
 import (
 	"context"
 	"encoding/csv"
-	"fmt"
+	"log"
 	"strconv"
 	"strings"
 
@@ -31,7 +31,7 @@ func (s *LogService) Registrar(ctx context.Context, entry models.LogEntry) {
 	}
 
 	if err := s.logs.Create(ctx, entry); err != nil {
-		fmt.Printf("Concordia: falha ao registrar operação %s: %v\n", entry.Operation, err)
+		log.Printf("Concordia: falha ao registrar operação %s: %v", entry.Operation, err)
 	}
 }
 

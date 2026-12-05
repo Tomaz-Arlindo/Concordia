@@ -21,7 +21,7 @@ O Concordia é um aplicativo desktop que forma um acervo de artigos científicos
 
 ## Objetivo
 
-Oferecer uma ferramenta útil para a pesquisa acadêmica: reunir artigos científicos em um acervo local e encontrar rapidamente os mais relevantes para uma consulta, a partir do **conteúdo** dos documentos e não apenas de seus títulos.
+Oferecer uma ferramenta útil para a pesquisa acadêmica: reunir artigos científicos em um acervo e encontrar rapidamente os mais relevantes para uma consulta, a partir do **conteúdo** dos documentos e não apenas de seus títulos.
 
 Do ponto de vista técnico, o projeto demonstra o uso de **computação paralela** em um problema real: a indexação dos PDFs é feita por um *worker pool* de goroutines, e a busca usa um **índice invertido** persistido no banco e o ranqueamento **BM25**, a mesma base de técnicas usada na recuperação de informação que alimenta sistemas de RAG.
 
@@ -37,6 +37,7 @@ O sistema possui três perfis de usuário:
 
 Principais recursos:
 
+- **PDFs no banco de dados:** o PDF de cada artigo é armazenado no MySQL (`LONGBLOB`), junto com os metadados e o índice. Todas as máquinas conectadas ao mesmo banco enxergam o mesmo acervo.
 - **Indexação paralela:** os workers leem o PDF, extraem o texto, normalizam e tokenizam, enquanto um único writer grava o índice no MySQL.
 - **Busca ranqueada:** BM25 sobre o índice invertido, com pontuação e termos encontrados em cada resultado.
 - **Busca aproximada (fuzzy):** termos ausentes do índice são substituídos pelo termo indexado mais próximo (distância de Levenshtein).
@@ -44,6 +45,7 @@ Principais recursos:
 - **Benchmark de paralelismo:** compara a indexação com 1, 2, 4 e 8 workers, com tempo de processamento, speedup, eficiência e tempo no MySQL.
 - **Dashboard:** indicadores do acervo e da indexação, gráficos e últimos artigos adicionados.
 - **Histórico de operações:** registro persistente das ações dos usuários, com filtros e exportação em CSV.
+- **Conexão com o banco configurável e monitorada:** a conexão é definida na tela de login e verificada durante o uso; se cair, o sistema avisa e volta ao login.
 - **Controle de permissões** validado no backend, e não apenas na interface.
 
 ## Tecnologias utilizadas
@@ -57,7 +59,8 @@ Principais recursos:
 | Autenticação | **bcrypt** (`golang.org/x/crypto`) |
 | Leitura de PDF | `github.com/giraffesyo/pdf` |
 | Normalização de texto | `golang.org/x/text` |
-| Configuração | `godotenv` (arquivo `.env`) |
+| Configuração | Arquivo `config.json` na pasta do usuário, editado pela interface; `godotenv` (arquivo `.env`) apenas em desenvolvimento e testes |
+| Instalador | **NSIS** (gerado pelo Wails) |
 
 ## Requisitos
 
@@ -67,6 +70,7 @@ Para executar o projeto são necessários:
 - **Node.js 20.19+** (ou 22.12+) e **npm**, requisito do Vite 7;
 - **Wails CLI v2**;
 - **MySQL 8.0** ou superior, em execução;
+- **NSIS**, apenas para gerar o instalador (`winget install NSIS.NSIS`, com o `makensis` no `PATH`);
 - Git.
 
 O projeto foi desenvolvido em Windows (que exige o WebView2 Runtime, normalmente já instalado no Windows 10 e 11). O Wails também suporta macOS e Linux, com dependências próprias de cada sistema.
@@ -97,7 +101,9 @@ npm install
 cd ..
 ```
 
-**3. Crie o arquivo de configuração `.env`** a partir do exemplo:
+**3. Configure a conexão com o banco.** O aplicativo guarda a conexão no arquivo `config.json`, na pasta de dados do usuário (no Windows, `%AppData%\Concordia`), e ela é definida pela própria interface (veja [Configuração do banco de dados](#configuração-do-banco-de-dados)). Não é preciso criar um `.env` para usar o aplicativo.
+
+*Opcional, para desenvolvimento e testes:* o arquivo `.env` serve de configuração padrão para o `wails dev` (enquanto não houver conexão salva) e para os testes de integração. Crie-o a partir do exemplo:
 
 Windows (cmd):
 
@@ -121,26 +127,30 @@ Em seguida edite o `.env` e informe os dados do seu MySQL:
 | `DB_PASSWORD` | Senha do usuário | *(sem padrão: obrigatória se o usuário tiver senha)* |
 | `DB_NAME` | Nome do banco de dados | `concordia` |
 
-O arquivo `.env` contém a senha do banco e **não deve ser versionado** (ele já está no `.gitignore`).
+O arquivo `.env` contém a senha do banco e **não deve ser versionado** (ele já está no `.gitignore`). O aplicativo instalado não usa o `.env`.
 
 ## Configuração do banco de dados
 
-O aplicativo **não cria o banco nem as tabelas sozinho**: é preciso executar o script `database/schema.sql` uma vez. Ele cria o banco `concordia`, as 9 tabelas, os índices, as chaves estrangeiras e as quatro fontes padrão (`local`, `arxiv`, `pubmed` e `openalex`). O script usa `CREATE ... IF NOT EXISTS`, então pode ser executado novamente sem apagar dados.
+O aplicativo **não cria o banco (database)**, mas **cria as tabelas sozinho**. Você só precisa criar o banco vazio uma vez, no MySQL:
 
-Com o MySQL em execução, na pasta `App`, rode:
-
-```bash
-mysql -u root -p -e "source database/schema.sql"
+```sql
+CREATE DATABASE concordia CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 ```
 
-O comando pede a senha do MySQL. Ele funciona no cmd, no PowerShell, no Linux e no macOS, desde que o executável `mysql` esteja no `PATH`.
+Depois, na **tela de login**, clique no ícone de **engrenagem** ao lado do indicador de banco e informe servidor, porta, usuário, senha e nome do banco. Use **Testar conexão** para conferir e **Salvar e conectar** para concluir. Se o banco estiver sem tabelas, o aplicativo aplica o schema embutido (10 tabelas, índices, chaves estrangeiras e as quatro fontes padrão: `local`, `arxiv`, `pubmed` e `openalex`). Em seguida, se ainda não existir um Administrador, ele pede a criação.
+
+O menu de conexão só aparece na tela de login. A configuração fica salva em `%AppData%\Concordia\config.json` e os logs do aplicativo em `%AppData%\Concordia\concordia.log`.
+
+**Aplicar o schema manualmente (opcional):** o arquivo `database/schema.sql` usa `CREATE ... IF NOT EXISTS`, então pode ser executado mais de uma vez sem apagar dados. Ele não cria nem seleciona o banco; com o banco já criado, rode na pasta `App`:
+
+```bash
+mysql -u root -p concordia < database/schema.sql
+```
 
 > **No Windows**, se aparecer "`mysql` não é reconhecido", use o caminho completo do executável, por exemplo:
-> `"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -u root -p -e "source database/schema.sql"`
->
-> Dentro do cliente `mysql`, o comando `SOURCE` deve receber o caminho **sem aspas** e com barras normais (`/`).
+> `"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -u root -p concordia < database/schema.sql`
 
-**Alternativa gráfica:** no MySQL Workbench, conecte ao servidor, abra `database/schema.sql` em *File > Open SQL Script* e execute o script inteiro.
+**Alternativa gráfica:** no MySQL Workbench, conecte ao servidor, selecione o banco `concordia` como padrão, abra `database/schema.sql` em *File > Open SQL Script* e execute o script inteiro.
 
 **Para conferir** se deu certo:
 
@@ -149,18 +159,20 @@ USE concordia;
 SHOW TABLES;
 ```
 
-Devem aparecer 9 tabelas: `article_authors`, `article_index_stats`, `article_sources`, `articles`, `authors`, `operation_logs`, `term_occurrences`, `terms` e `users`.
+Devem aparecer 10 tabelas: `article_authors`, `article_files`, `article_index_stats`, `article_sources`, `articles`, `authors`, `operation_logs`, `term_occurrences`, `terms` e `users`.
 
 Outros scripts da pasta `database/`:
 
 | Arquivo | Uso |
 | --- | --- |
-| `schema.sql` | Criação completa do banco (instalação nova) |
+| `schema.sql` | Criação das tabelas (embutido no aplicativo; também pode ser executado manualmente) |
 | `migration_operation_logs.sql` | Acrescenta a tabela `operation_logs` a um banco criado antes do histórico de operações |
 | `consultas_validacao.sql` | Consultas para conferir os dados |
 | `limpeza_autores_orfaos_opcional.sql` | Remove autores sem artigo vinculado (opcional) |
 
-Se o MySQL estiver desligado ou o `.env` estiver incorreto, o aplicativo abre mostrando **"Banco desconectado"**. Depois de corrigir o problema, o botão de reconexão ao lado do indicador refaz a conexão sem reiniciar o programa.
+**Vários computadores:** para que mais de uma máquina use o mesmo acervo, todas devem apontar, na engrenagem, para o mesmo MySQL. O servidor precisa aceitar conexões da rede (porta 3306 liberada e um usuário que possa conectar de outro host). Se o `max_allowed_packet` do servidor for menor que 64 MB, aumente-o para suportar PDFs grandes (limite de 50 MB por PDF).
+
+Se o MySQL estiver desligado ou a conexão estiver incorreta, o aplicativo abre mostrando **"Banco desconectado"**. Depois de corrigir o problema, o botão de reconexão ao lado do indicador refaz a conexão sem reiniciar o programa. Durante o uso, a conexão é verificada a cada 5 segundos: se o banco cair, o sistema mostra o erro e volta para a tela de login.
 
 ## Como executar
 
@@ -178,21 +190,30 @@ wails dev
 wails build
 ```
 
-O executável é gerado em `build/bin/` (no Windows, `build/bin/desktop.exe`).
+O executável é gerado em `build/bin/` (no Windows, `build/bin/Concordia.exe`).
 
-> Execute o programa sempre a partir da pasta do projeto. Os PDFs importados são guardados em `storage/articles/`, em um caminho relativo ao diretório de onde o aplicativo foi iniciado.
+**Gerar o instalador (Windows):** com o NSIS instalado,
+
+```bash
+wails build -nsis
+```
+
+O instalador é gerado em `build/bin/Concordia-amd64-installer.exe`. Ele não leva senha de banco: cada máquina configura a conexão na primeira abertura, pela engrenagem da tela de login. Enquanto o instalador não for assinado digitalmente, o Windows SmartScreen pode exibir um alerta.
+
+> Como os PDFs ficam no banco de dados, o programa pode ser executado de qualquer pasta.
 
 ## Primeiro uso
 
-1. Na primeira execução, se ainda não existir um Administrador, o sistema exibe um pop-up obrigatório para criá-lo (nome, e-mail, senha com no mínimo 8 caracteres e confirmação).
-2. Entre como Administrador. Novos usuários se cadastram pela tela de login e começam como **Pesquisador**.
-3. Na tela **Usuários**, o Administrador promove quem for atuar como **Curador**.
-4. O Curador importa PDFs em **Importar** (individual ou em lote) e executa a indexação em **Indexação**.
-5. Depois de indexados, os artigos aparecem nos resultados da tela **Pesquisar**.
+1. Na tela de login, clique na engrenagem e configure a conexão com o MySQL (veja [Configuração do banco de dados](#configuração-do-banco-de-dados)).
+2. Se ainda não existir um Administrador, o sistema exibe um pop-up obrigatório para criá-lo (nome, e-mail, senha com no mínimo 8 caracteres e confirmação).
+3. Entre como Administrador. Novos usuários se cadastram pela tela de login e começam como **Pesquisador**.
+4. Na tela **Usuários**, o Administrador promove quem for atuar como **Curador**.
+5. O Curador importa PDFs em **Importar** (individual ou em lote) e executa a indexação em **Indexação**.
+6. Depois de indexados, os artigos aparecem nos resultados da tela **Pesquisar**.
 
 ## Testes
 
-O projeto possui 38 funções de teste em Go, distribuídas em 14 arquivos, que cobrem autenticação, permissões, validação de artigos, indexação, busca (BM25, filtros e busca aproximada), exportação, histórico e repositórios.
+O projeto possui 37 funções de teste em Go, distribuídas em 14 arquivos, que cobrem autenticação, permissões, validação de artigos, indexação, busca (BM25, filtros e busca aproximada), exportação, histórico e repositórios.
 
 ```bash
 go test ./... -v
@@ -216,25 +237,25 @@ O plano de testes e os resultados registrados pela equipe estão em [`docs/TESTE
 ```
 App/
 ├── main.go, app.go                      Ponto de entrada e sessão (login, cadastro, saúde do banco)
+├── db_connection.go                     Conexão com o banco: menu de conexão, reconexão e monitoramento
+├── logging.go                           Log do aplicativo em arquivo
 ├── article_api.go                       Rotas de artigos (listar, importar, editar, excluir)
 ├── article_export.go                    Exportação do PDF de um artigo
 ├── indexing_api.go                      Indexação paralela, busca BM25 e benchmark
 ├── log_api.go                           Histórico de operações e exportação em CSV
 ├── user_management_api.go               Gestão de usuários (Administrador)
 ├── admin_setup.go                       Criação do primeiro Administrador
-├── reconnect.go                         Reconexão com o banco
 ├── internal/
-│   ├── config/                          Conexão com o MySQL
+│   ├── config/                          Configuração e conexão com o MySQL
 │   ├── models/                          Modelos de dados
 │   ├── repositories/                    Acesso ao banco de dados
 │   └── services/                        Regras de negócio e testes
-├── database/                            Scripts SQL (schema, migração e consultas)
+├── database/                            Scripts SQL (schema embutido no aplicativo, migração e consultas)
 ├── frontend/
 │   ├── src/                             Interface em React e TypeScript
 │   └── wailsjs/                         Ligações (bindings) geradas pelo Wails
-├── storage/articles/                    PDFs importados (nome = hash SHA-256)
 ├── docs/                                Documentação técnica
-├── .env.example                         Modelo do arquivo de configuração
+├── .env.example                         Modelo do .env (apenas desenvolvimento e testes)
 ├── go.mod, wails.json
 └── README.md
 ```

@@ -1,9 +1,10 @@
 package models
 
+import "time"
+
 type IndexTarget struct {
-	ID       uint64 `json:"id"`
-	Title    string `json:"title"`
-	FilePath string `json:"file_path"`
+	ID    uint64 `json:"id"`
+	Title string `json:"title"`
 }
 
 type TermStat struct {
@@ -39,17 +40,18 @@ type IndexingOverview struct {
 }
 
 type SearchResult struct {
-	ID              uint64  `json:"id"`
-	Title           string  `json:"title"`
-	Description     string  `json:"description"`
-	Filename        string  `json:"filename"`
-	SourceName      string  `json:"source_name"`
-	Authors         string  `json:"authors"`
-	LanguageCode    string  `json:"language_code"`
-	PublicationDate string  `json:"publication_date"`
-	IndexStatus     string  `json:"index_status"`
-	Score           float64 `json:"score"`
-	MatchedTerms    string  `json:"matched_terms"`
+	ID              uint64    `json:"id"`
+	Title           string    `json:"title"`
+	Description     string    `json:"description"`
+	Filename        string    `json:"filename"`
+	SourceName      string    `json:"source_name"`
+	Authors         string    `json:"authors"`
+	LanguageCode    string    `json:"language_code"`
+	PublicationDate string    `json:"publication_date"`
+	CreatedAt       time.Time `json:"created_at"`
+	IndexStatus     string    `json:"index_status"`
+	Score           float64   `json:"score"`
+	MatchedTerms    string    `json:"matched_terms"`
 }
 
 type SearchFilters struct {

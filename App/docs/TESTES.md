@@ -28,7 +28,7 @@ Os testes incluídos cobrem:
 ### 2. Importação
 
 - importar PDF válido;
-- confirmar arquivo em `storage/articles`;
+- confirmar o PDF gravado no banco (`article_files`) e o tamanho igual ao do arquivo;
 - confirmar `checksum_sha256` no banco;
 - tentar importar o mesmo PDF novamente e validar bloqueio.
 

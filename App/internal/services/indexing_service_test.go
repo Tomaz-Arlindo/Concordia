@@ -3,8 +3,6 @@ package services
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"desktop/internal/models"
@@ -12,6 +10,7 @@ import (
 
 type fakeIndexRepository struct {
 	targets        []models.IndexTarget
+	pdfs           map[uint64][]byte
 	listErr        error
 	statusErr      error
 	persistErr     error
@@ -23,6 +22,14 @@ type fakeIndexRepository struct {
 
 func (r *fakeIndexRepository) ListTargets(context.Context, bool) ([]models.IndexTarget, error) {
 	return r.targets, r.listErr
+}
+
+func (r *fakeIndexRepository) LoadPDF(_ context.Context, id uint64) ([]byte, error) {
+	data, ok := r.pdfs[id]
+	if !ok {
+		return nil, errors.New("TESTE PDF ausente no banco")
+	}
+	return data, nil
 }
 
 func (r *fakeIndexRepository) MarkStatus(_ context.Context, _ uint64, status string) error {
@@ -53,9 +60,8 @@ func TestIndexingServiceRunHandlesEmptyAndInvalidTargets(t *testing.T) {
 
 	targetRepo := &fakeIndexRepository{
 		targets: []models.IndexTarget{{
-			ID:       42,
-			Title:    "TESTE artigo",
-			FilePath: filepath.Join(t.TempDir(), "TESTE_inexistente.pdf"),
+			ID:    42,
+			Title: "TESTE artigo",
 		}},
 	}
 	report, err := newIndexingService(targetRepo).Run(ctx, 2, false)
@@ -122,20 +128,18 @@ func TestIndexingServiceBenchmarkReportsFourWorkerCounts(t *testing.T) {
 }
 
 func TestPrepareArticleContentReportsMissingAndInvalidPDF(t *testing.T) {
-	service := newIndexingService(&fakeIndexRepository{})
+	service := newIndexingService(&fakeIndexRepository{
+		pdfs: map[uint64][]byte{2: []byte("%PDF-1.4 TESTE inválido")},
+	})
 	missing := service.prepareArticleContent(context.Background(), models.IndexTarget{
-		ID: 1, Title: "TESTE ausente", FilePath: filepath.Join(t.TempDir(), "TESTE_ausente.pdf"),
+		ID: 1, Title: "TESTE ausente",
 	})
 	if missing.Err == nil {
-		t.Fatal("arquivo ausente deveria ser reportado")
+		t.Fatal("PDF ausente no banco deveria ser reportado")
 	}
 
-	invalidPath := filepath.Join(t.TempDir(), "TESTE_invalido.pdf")
-	if err := os.WriteFile(invalidPath, []byte("%PDF-1.4 TESTE inválido"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	invalid := service.prepareArticleContent(context.Background(), models.IndexTarget{
-		ID: 2, Title: "TESTE inválido", FilePath: invalidPath,
+		ID: 2, Title: "TESTE inválido",
 	})
 	if invalid.Err == nil {
 		t.Fatal("PDF inválido deveria ser reportado")
